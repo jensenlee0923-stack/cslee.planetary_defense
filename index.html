@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Planetary Defense: Coordinate Grid</title>
+    <style>
+        body {
+            background-color: #0e0e1a;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        h1 {
+            color: #00ffcc;
+            text-shadow: 0 0 10px rgba(0, 255, 204, 0.5);
+            margin-bottom: 10px;
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            border: 2px solid #333;
+            background-color: #000;
+        }
+
+        canvas {
+            display: block;
+            background-color: #000;
+        }
+
+        #controls {
+            margin-top: 20px;
+            background: #1a1a2e;
+            padding: 20px;
+            border-radius: 10px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            border: 1px solid #444;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        label {
+            font-size: 0.9em;
+            color: #aaa;
+            margin-bottom: 5px;
+        }
+
+        input {
+            width: 60px;
+            padding: 10px;
+            font-size: 1.2em;
+            text-align: center;
+            background: #0f0f1f;
+            border: 2px solid #00ffcc;
+            color: white;
+            border-radius: 5px;
+            outline: none;
+        }
+
+        input:focus {
+            box-shadow: 0 0 10px #00ffcc;
+        }
+
+        button {
+            padding: 10px 25px;
+            font-size: 1.2em;
+            background-color: #ff0055;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.1s;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        #message {
+            margin-top: 15px;
+            height: 20px;
+            font-weight: bold;
+            font-size: 1.2em;
+        }
+
+        .correct { color: #00ff00; }
+        .wrong { color: #ff0055; }
+        
+        #score-board {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            font-size: 1.2rem;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>PLANETARY DEFENSE</h1>
+    <p>Locate the alien and enter the ( X, Y ) coordinates to fire!</p>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="500" height="500"></canvas>
+        <div id="score-board">Score: <span id="score">0</span></div>
+    </div>
+
+    <div id="message">Awaiting coordinates...</div>
+
+    <div id="controls">
+        <div class="input-group">
+            <label for="x-coord">X (Across)</label>
+            <input type="number" id="x-coord" placeholder="0">
+        </div>
+        <div class="input-group">
+            <label for="y-coord">Y (Up/Down)</label>
+            <input type="number" id="y-coord" placeholder="0">
+        </div>
+        <button onclick="fireLaser()">FIRE MISSILE</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+        const gridSize = 10; // The grid goes from -5 to +5
+        const step = width / gridSize; // Pixels per grid unit
+        const centerX = width / 2;
+        const centerY = height / 2;
+
+        let alienX = 0;
+        let alienY = 0;
+        let score = 0;
+        let isAnimating = false;
+
+        // Initialize Game
+        function init() {
+            spawnAlien();
+            draw();
+        }
+
+        // Generate random coordinates between -4 and 4 (keeping it slightly away from edge)
+        function spawnAlien() {
+            // Helper to get random int between min and max
+            const min = -4;
+            const max = 4;
+            alienX = Math.floor(Math.random() * (max - min + 1)) + min;
+            alienY = Math.floor(Math.random() * (max - min + 1)) + min;
+            
+            // Prevent alien from spawning exactly on 0,0
+            if (alienX === 0 && alienY === 0) spawnAlien();
+        }
+
+        // Convert Grid Coordinates to Canvas Pixel Coordinates
+        function toCanvasX(x) {
+            return centerX + (x * step);
+        }
+
+        function toCanvasY(y) {
+            return centerY - (y * step); // Invert Y because canvas Y grows downwards
+        }
+
+        // Draw the entire scene
+        function draw(projectilePos = null, explosion = null) {
+            // Clear Screen
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Grid Lines
+            ctx.strokeStyle = "#333";
+            ctx.lineWidth = 1;
+            ctx.font = "12px Arial";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+
+            for (let i = -5; i <= 5; i++) {
+                // Vertical Lines
+                let x = toCanvasX(i);
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, height);
+                ctx.stroke();
+
+                // Horizontal Lines
+                let y = toCanvasY(i);
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(width, y);
+                ctx.stroke();
+            }
+
+            // Draw Axes (Thicker)
+            ctx.strokeStyle = "#00ffcc"; // Cyan axis
+            ctx.lineWidth = 2;
+            
+            // Y Axis
+            ctx.beginPath();
+            ctx.moveTo(centerX, 0);
+            ctx.lineTo(centerX, height);
+            ctx.stroke();
+
+            // X Axis
+            ctx.beginPath();
+            ctx.moveTo(0, centerY);
+            ctx.lineTo(width, centerY);
+            ctx.stroke();
+
+            // Draw Numbers
+            ctx.fillStyle = "#aaa";
+            for (let i = -5; i <= 5; i++) {
+                if (i !== 0) {
+                    ctx.fillText(i, toCanvasX(i), centerY + 15); // X Axis labels
+                    ctx.fillText(i, centerX - 15, toCanvasY(i)); // Y Axis labels
+                }
+            }
+            ctx.fillText("0", centerX - 10, centerY + 15);
+
+            // Draw Alien (if not exploding)
+            if (!explosion) {
+                drawAlien(toCanvasX(alienX), toCanvasY(alienY));
+            } else {
+                drawExplosion(toCanvasX(alienX), toCanvasY(alienY), explosion.radius);
+            }
+
+            // Draw Projectile
+            if (projectilePos) {
+                ctx.fillStyle = "#ff0055";
+                ctx.beginPath();
+                ctx.arc(projectilePos.x, projectilePos.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawAlien(x, y) {
+            ctx.fillStyle = "#00ff00";
+            // Alien Body
+            ctx.beginPath();
+            ctx.arc(x, y, 15, 0, Math.PI * 2);
+            ctx.fill();
+            // Eyes
+            ctx.fillStyle = "black";
+            ctx.beginPath();
+            ctx.arc(x - 5, y - 5, 4, 0, Math.PI * 2);
+            ctx.arc(x + 5, y - 5, 4, 0, Math.PI * 2);
+            ctx.fill();
+            // Mouth
+            ctx.strokeStyle = "black";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x - 5, y + 5);
+            ctx.lineTo(x + 5, y + 5);
+            ctx.stroke();
+        }
+
+        function drawExplosion(x, y, radius) {
+            ctx.fillStyle = "orange";
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "yellow";
+            ctx.beginPath();
+            ctx.arc(x, y, radius * 0.7, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Game Logic: Fire
+        function fireLaser() {
+            if (isAnimating) return;
+
+            const inputX = parseInt(document.getElementById('x-coord').value);
+            const inputY = parseInt(document.getElementById('y-coord').value);
+            const messageEl = document.getElementById('message');
+
+            if (isNaN(inputX) || isNaN(inputY)) {
+                messageEl.textContent = "Please enter valid numbers!";
+                messageEl.className = "wrong";
+                return;
+            }
+
+            isAnimating = true;
+            messageEl.textContent = "Firing...";
+            messageEl.className = "";
+
+            // Animation vars
+            let startX = centerX;
+            let startY = height; // Fire from bottom center (like a tank)
+            let targetPixelX = toCanvasX(inputX);
+            let targetPixelY = toCanvasY(inputY);
+            
+            let progress = 0;
+            const speed = 0.05; // Animation speed
+
+            function animateProjectile() {
+                progress += speed;
+                
+                let currentX = startX + (targetPixelX - startX) * progress;
+                let currentY = startY + (targetPixelY - startY) * progress;
+
+                draw({x: currentX, y: currentY});
+
+                if (progress < 1) {
+                    requestAnimationFrame(animateProjectile);
+                } else {
+                    // Impact check
+                    checkHit(inputX, inputY);
+                }
+            }
+            animateProjectile();
+        }
+
+        function checkHit(x, y) {
+            const messageEl = document.getElementById('message');
+            
+            if (x === alienX && y === alienY) {
+                // HIT!
+                score++;
+                document.getElementById('score').innerText = score;
+                messageEl.innerHTML = "TARGET DESTROYED!";
+                messageEl.className = "correct";
+                
+                // Animate Explosion
+                let radius = 5;
+                function animateExplosion() {
+                    radius += 2;
+                    draw(null, {radius: radius});
+                    if (radius < 40) {
+                        requestAnimationFrame(animateExplosion);
+                    } else {
+                        // Reset
+                        isAnimating = false;
+                        spawnAlien();
+                        draw();
+                        // Clear inputs
+                        document.getElementById('x-coord').value = '';
+                        document.getElementById('y-coord').value = '';
+                        document.getElementById('x-coord').focus();
+                    }
+                }
+                animateExplosion();
+
+            } else {
+                // MISS
+                isAnimating = false;
+                messageEl.innerHTML = `MISS! Target is at ( ${alienX}, ${alienY} )`;
+                messageEl.className = "wrong";
+                draw(); // Redraw static scene (clears projectile)
+            }
+        }
+
+        // Start the game
+        init();
+
+    </script>
+</body>
+</html>
